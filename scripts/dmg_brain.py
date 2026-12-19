@@ -44,8 +44,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = {
     "python": "3.13.18",
     "release": "20261124",
-    "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
-    "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
+    "asset": "cpython-3.13.18+20261124-x86_64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "bb16e167ec9e38368118ce3e43ba2c7852fea2cdba16e1852555a8997747f78a",
 }
 RUNTIME_URL = (
     "https://github.com/astral-sh/python-build-standalone/releases/download/"
@@ -53,10 +53,6 @@ RUNTIME_URL = (
 )
 
 LOCK = ROOT / "scripts" / "brain-lock.txt"  # every wheel the brain installs, by SHA-256
-# The Windows MSI's brain (clients/windows/packaging/build-msi.ps1): base
-# dependencies only, for the python.org embeddable Python's minor version.
-WINDOWS_LOCK = ROOT / "scripts" / "brain-lock-windows.txt"
-WINDOWS_PY_MINOR = "3.13"
 INDEX_URL = "https://pypi.org/simple"
 BRAIN_DIR = "Contents/Resources/brain"  # inside Freefall.app
 PY_REL = "python/bin/python3"  # inside BRAIN_DIR; BrainLaunch.swift uses the same path
@@ -243,8 +239,7 @@ def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str], nam
 # Each hash lock: file, uv's --python-platform, sys.platform for the markers,
 # the extras it ships, and the Python minor version it installs into.
 TARGETS = {
-    "macos": (LOCK, "aarch64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
-    "windows": (WINDOWS_LOCK, "x86_64-pc-windows-msvc", "win32", (), WINDOWS_PY_MINOR),
+    "macos": (LOCK, "x86_64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
 }
 
 

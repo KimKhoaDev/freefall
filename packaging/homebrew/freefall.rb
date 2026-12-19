@@ -6,8 +6,8 @@ cask "freefall" do
   version "0.0.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-  url "https://github.com/walidboulanouar/freefall/releases/download/v#{version}/Freefall-macOS.dmg",
-      verified: "github.com/walidboulanouar/freefall/"
+  url "https://github.com/KimKhoaDev/freefall/releases/download/v#{version}/Freefall-macOS.dmg",
+      verified: "github.com/KimKhoaDev/freefall/"
   name "Freefall"
   desc "Open-source voice and screen agent that clicks and types in your apps"
   homepage "https://freefall.run/"
@@ -17,7 +17,7 @@ cask "freefall" do
     strategy :github_latest
   end
 
-  depends_on arch: :arm64
+  depends_on arch: :x86_64
   depends_on macos: ">= :sonoma"
 
   app "Freefall.app"

@@ -58,7 +58,7 @@ make_app "$APP" 0.2.0
 make_app "$W/v3/Freefall.app" 0.3.0
 /usr/bin/hdiutil create -quiet -volname Freefall -srcfolder "$W/v3" -format UDZO -ov "$W/Freefall-macOS.dmg"
 "$PY" -I "$FAKE" keygen --private "$W/key.b64" --public "$W/keys.json"
-"$PY" -I "$FAKE" release --dir "$W/feed" --version 0.3.0 --asset "macos-arm64=$W/Freefall-macOS.dmg" --key "$W/key.b64" >/dev/null
+"$PY" -I "$FAKE" release --dir "$W/feed" --version 0.3.0 --asset "macos-x86_64=$W/Freefall-macOS.dmg" --key "$W/key.b64" >/dev/null
 REL="$W/feed/v0.3.0"
 "$PY" -I "$FAKE" serve --dir "$W/feed" --port-file "$W/port" >"$W/server.log" 2>&1 &
 SERVER=$!
