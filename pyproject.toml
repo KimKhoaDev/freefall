@@ -27,7 +27,8 @@ dependencies = [
   "cffi==2.1.1",
   "pycparser==3.12",
   "click==8.5.1",
-  "cryptography==51.0.1",
+  # 48.0.1 is the last release with macOS Intel (x86_64) wheels on PyPI.
+  "cryptography==48.0.1",
   "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
   "jsonschema-specifications==2025.9.1",

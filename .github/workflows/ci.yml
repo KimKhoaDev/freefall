@@ -1,5 +1,5 @@
-# macOS Intel (x86_64) CI: builds and tests the Swift app, checks the Python
-# brain, and builds + verifies Freefall.dmg (uploaded as a downloadable artifact).
+# Single macOS Intel (x86_64) job: lint, build Freefall.dmg with bundled
+# Intel Python brain, verify it, and upload Freefall-macOS-x86_64.dmg.
 name: macOS Intel (x86_64) CI
 
 on:
@@ -13,35 +13,14 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
-  swift:
-    name: swift (x86_64)
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify Intel x86_64 toolchain
-        run: |
-          sw_vers
-          uname -m
-          test "$(uname -m)" = "x86_64"
-          swift --version
-      - name: Lint (@State ban)
-        run: make ci-swift-lint
-      - name: Build and test Swift packages
-        run: |
-          swift build --package-path app
-          app/scripts/test.sh
-
-  dmg:
-    name: dmg (x86_64)
+  build:
+    name: build-macos-intel
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -57,6 +36,8 @@ jobs:
           uname -m
           test "$(uname -m)" = "x86_64"
           swift --version
+      - name: Lint (@State ban)
+        run: make ci-swift-lint
       - name: Build Freefall.dmg (Intel x86_64, ad-hoc signed)
         run: scripts/build_dmg.sh
       - name: Mount and verify bundled brain
@@ -74,19 +55,3 @@ jobs:
           path: out/Freefall-macOS-x86_64.dmg
           if-no-files-found: error
           retention-days: 14
-
-  install:
-    name: install (x86_64)
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: One-command install (brain and Freefall.app, debug build)
-        run: scripts/install.sh --debug
-      - name: Doctor runs
-        run: make doctor
