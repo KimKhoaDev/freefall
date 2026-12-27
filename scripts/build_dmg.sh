@@ -56,6 +56,45 @@ HELPER="$ROOT/scripts/dmg_brain.py"
 MODE="$("$HOST_PY" "$HELPER" plan --field mode)"
 IDENTITY="$("$HOST_PY" "$HELPER" plan --field identity)"
 WHY="$("$HOST_PY" "$HELPER" plan --field why)"
+SIGN_TS="--timestamp"
+SIGN_KC=""
+LOCAL_KC="$HOME/Library/Keychains/freefall-signing.keychain-db"
+
+# When FREEFALL_SIGN_ID is unset (and not on CI unless FREEFALL_LOCAL_SIGN=1),
+# reuse a stable local signing identity from the Keychain so macOS keeps
+# Screen Recording / Accessibility permissions across rebuilds instead of
+# pinning a new ad-hoc cdhash every time. CI falls back to ad-hoc ("-").
+if [ -z "$IDENTITY" ] && { [ -z "${CI:-}" ] || [ "${FREEFALL_LOCAL_SIGN:-0}" = 1 ]; }; then
+  if [ -f "$LOCAL_KC" ] && [ -x "$ROOT/app/scripts/local-identity.sh" ]; then
+    OLD_KCS="$(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//')"
+    trap 'set --; while IFS= read -r kc; do [ -n "$kc" ] && set -- "$@" "$kc"; done <<EOF_KC
+$OLD_KCS
+EOF_KC
+security list-keychains -d user -s "$@"' EXIT
+    LOCAL_ID="$("$ROOT/app/scripts/local-identity.sh")"
+    if [ -n "$LOCAL_ID" ]; then
+      IDENTITY="$LOCAL_ID"
+      SIGN_KC="$LOCAL_KC"
+      SIGN_TS="--timestamp=none"
+      MODE="local"
+      WHY="using existing local signing identity ($LOCAL_KC)"
+      set --
+      while IFS= read -r kc; do [ -n "$kc" ] && set -- "$@" "$kc"; done <<EOF_KC
+$OLD_KCS
+EOF_KC
+      security list-keychains -d user -s "$@" "$SIGN_KC"
+    fi
+  else
+    LOCAL_IDS="$(security find-identity -v -p codesigning 2>/dev/null | grep -E '^[[:space:]]*[0-9]+\) [0-9A-F]{40} "' || true)"
+    if [ -n "$LOCAL_IDS" ] && [ "$(printf '%s\n' "$LOCAL_IDS" | wc -l | tr -d ' ')" = 1 ]; then
+      IDENTITY="$(printf '%s\n' "$LOCAL_IDS" | sed -E 's/^[[:space:]]*[0-9]+\) ([0-9A-F]{40}) .*/\1/')"
+      SIGN_TS="--timestamp=none"
+      MODE="local"
+      WHY="using the single local code-signing identity from Keychain"
+    fi
+  fi
+fi
+
 step "Release plan: $MODE ($WHY)"
 [ "$MODE" != error ] || fail "$WHY"
 
@@ -78,7 +117,13 @@ step "Bundled brain (pinned runtime and dependencies)"
 "$HOST_PY" "$HELPER" stage --app "$APP" --cache "$WORK/cache"
 
 step "Signature"
-"$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK"
+if [ "$SIGN_TS" = "--timestamp=none" ] && [ -n "$SIGN_KC" ]; then
+  "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK" --no-timestamp --keychain "$SIGN_KC"
+elif [ "$SIGN_TS" = "--timestamp=none" ]; then
+  "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK" --no-timestamp
+else
+  "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK"
+fi
 
 # Every build, not only with --check: a DMG never ships with this machine's paths.
 step "Leak check"
@@ -114,7 +159,11 @@ ln -s /Applications "$ROOTDIR/Applications"
 hdiutil create -quiet -volname Freefall -srcfolder "$ROOTDIR" -fs APFS -format ULMO -ov "$DMG"
 rm -rf "$ROOTDIR"
 if [ -n "$IDENTITY" ]; then
-  codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+  if [ -n "$SIGN_KC" ]; then
+    codesign --keychain "$SIGN_KC" --force "$SIGN_TS" --sign "$IDENTITY" "$DMG"
+  else
+    codesign --force "$SIGN_TS" --sign "$IDENTITY" "$DMG"
+  fi
 fi
 if [ "$MODE" = notarize ]; then
   step "Notarize and staple the DMG"
@@ -136,6 +185,9 @@ case "$MODE" in
   signed)
     echo "    Developer ID signed. NOTARIZATION SKIPPED: $WHY."
     echo "    Gatekeeper will block it on other Macs until it is notarized." ;;
+  local)
+    echo "    Signed with a local stable identity (macOS keeps privacy permissions across rebuilds)."
+    echo "    NOTARIZATION SKIPPED. For this Mac only; CI/other Macs fall back to ad-hoc." ;;
   *)
     echo "    Ad-hoc signed. NOTARIZATION SKIPPED: $WHY."
     echo "    Fine on this Mac; on another Mac, Gatekeeper blocks a downloaded copy"

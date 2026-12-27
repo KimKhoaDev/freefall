@@ -722,23 +722,33 @@ def macho_files(brain: Path) -> tuple[list[Path], list[Path]]:
     return libs, exes
 
 
-def brain_entitlements(adhoc: bool, out_dir: Path) -> Path:
+def brain_entitlements(adhoc: bool, out_dir: Path, *, allow_unsigned_libs: bool | None = None) -> Path:
     """The brain's own entitlements. With a Developer ID every library shares
-    the team ID, so library validation stays on; an ad-hoc signature has no
-    team ID, so the ad-hoc build turns it off for the brain only."""
+    the team ID, so library validation stays on; ad-hoc or local self-signed
+    builds turn it off for the brain so bundled C-extensions always load."""
+    disable_lv = adhoc if allow_unsigned_libs is None else allow_unsigned_libs
     base = plistlib.loads((ROOT / "app/Resources/Brain.entitlements").read_bytes())
-    if adhoc:
+    if disable_lv:
         base["com.apple.security.cs.disable-library-validation"] = True
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / ("Brain-adhoc.entitlements" if adhoc else "Brain.entitlements")
+    name = "Brain-adhoc.entitlements" if adhoc else ("Brain-local.entitlements" if disable_lv else "Brain.entitlements")
+    path = out_dir / name
     path.write_bytes(plistlib.dumps(base))
     return path
 
 
-def codesign_args(identity: str | None, entitlements: Path | None = None) -> list[str]:
+def codesign_args(
+    identity: str | None,
+    entitlements: Path | None = None,
+    *,
+    timestamp: bool = True,
+    keychain: Path | None = None,
+) -> list[str]:
     args = ["codesign", "--force", "--options", "runtime"]
+    if keychain:
+        args += ["--keychain", str(keychain)]
     if identity:
-        args += ["--timestamp", "--sign", identity]
+        args += ["--timestamp" if timestamp else "--timestamp=none", "--sign", identity]
     else:
         args += ["--sign", "-"]
     if entitlements:
@@ -746,25 +756,39 @@ def codesign_args(identity: str | None, entitlements: Path | None = None) -> lis
     return args
 
 
-def sign(app: Path, identity: str | None, work: Path) -> None:
+def sign(
+    app: Path,
+    identity: str | None,
+    work: Path,
+    *,
+    timestamp: bool = True,
+    keychain: Path | None = None,
+) -> None:
     brain = app / BRAIN_DIR
     libs, exes = macho_files(brain)
-    ents = brain_entitlements(identity is None, work)
+    is_local = identity is not None and not timestamp
+    ents = brain_entitlements(identity is None, work, allow_unsigned_libs=(identity is None or is_local))
     for chunk in range(0, len(libs), 64):
         subprocess.run(
-            codesign_args(identity) + [str(p) for p in libs[chunk : chunk + 64]],
+            codesign_args(identity, timestamp=timestamp, keychain=keychain) + [str(p) for p in libs[chunk : chunk + 64]],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    subprocess.run(codesign_args(identity, ents) + [str(p) for p in exes], check=True, stderr=subprocess.DEVNULL)
-    app_ents = ROOT / "app/Resources/Freefall.entitlements"
-    subprocess.run(codesign_args(identity, app_ents) + [str(app)], check=True, stderr=subprocess.DEVNULL)
-    subprocess.run(["codesign", "--verify", "--strict", "--deep", str(app)], check=True)
-    log(
-        f"signed {len(libs)} libraries, {len(exes)} brain executables and the app "
-        f"({'Developer ID' if identity else 'ad-hoc'}, hardened runtime)"
+    subprocess.run(
+        codesign_args(identity, ents, timestamp=timestamp, keychain=keychain) + [str(p) for p in exes],
+        check=True,
+        stderr=subprocess.DEVNULL,
     )
+    app_ents = ROOT / "app/Resources/Freefall.entitlements"
+    subprocess.run(
+        codesign_args(identity, app_ents, timestamp=timestamp, keychain=keychain) + [str(app)],
+        check=True,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(["codesign", "--verify", "--strict", "--deep", str(app)], check=True)
+    kind = "ad-hoc" if not identity else ("local stable identity" if is_local else "Developer ID")
+    log(f"signed {len(libs)} libraries, {len(exes)} brain executables and the app ({kind}, hardened runtime)")
 
 
 # ---------------------------------------------------------------- plan
@@ -831,6 +855,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--app", type=Path, required=True)
     g.add_argument("--identity", default="")
     g.add_argument("--work", type=Path, required=True)
+    g.add_argument("--no-timestamp", action="store_true")
+    g.add_argument("--keychain", type=Path, default=None)
     p = sub.add_parser("plan")
     p.add_argument("--field", choices=["mode", "identity", "notary", "why"])
     sub.add_parser("lock")
@@ -850,7 +876,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "stage":
         stage(a.app, a.cache)
     elif a.cmd == "sign":
-        sign(a.app, a.identity or None, a.work)
+        sign(a.app, a.identity or None, a.work, timestamp=not a.no_timestamp, keychain=a.keychain)
     elif a.cmd == "lock":
         for target in TARGETS:
             write_lock(target=target)
