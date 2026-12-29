@@ -176,6 +176,12 @@ public final class CGEventPoster: EventPoster {
                 throw PostError.createFailed("scroll")
             }
             ev.location = point
+            if case .process(let pid) = target, let wid = Self.windowID(pid: pid, at: point) {
+                // Events posted to a process skip the window server's hit test;
+                // without a window number AppKit cannot route the scroll.
+                ev.setIntegerValueField(Self.windowUnderPointer, value: Int64(wid))
+                ev.setIntegerValueField(Self.windowThatCanHandle, value: Int64(wid))
+            }
             tag(ev, flags: e.flags)
             deliver(ev, target)
         }
